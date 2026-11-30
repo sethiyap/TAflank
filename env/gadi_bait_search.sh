@@ -49,6 +49,12 @@ SUBREG="${SUBREG:-relB:1-240,relE:240-527}"
 BLAST_BIN_DIR="${BLAST_BIN_DIR:-/g/data/rg42/blast_env/bin}"
 
 module purge
+module load singularity   # blastn/blastdbcmd in BLAST_BIN_DIR are singularity-exec
+                           # wrappers around blast-2.17.0.sif, not bare binaries --
+                           # without this they fail instantly with "singularity:
+                           # command not found" (exit 127), invisibly, since the
+                           # blastdbcmd -info call below redirects its stderr to
+                           # /dev/null
 [ -x "$BLAST_BIN_DIR/blastn" ] || {
     echo "no working blastn found in $BLAST_BIN_DIR" >&2
     echo "run env/gadi_blast_setup.sh first, or pass BLAST_BIN_DIR=/path" >&2
