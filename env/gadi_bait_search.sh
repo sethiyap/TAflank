@@ -70,7 +70,10 @@ echo "database : $BLASTDB_DIR/$DB"
 echo "bait     : $BAIT  ($(grep -v '^>' "$BAIT" | tr -d '\n' | wc -c | tr -d ' ') bp)"
 echo "task     : $TASK   threads: ${PBS_NCPUS:-8}"
 echo "blast_bin: $BLAST_BIN_DIR"
-"$BLAST_BIN_DIR/blastdbcmd" -db "$BLASTDB_DIR/$DB" -info 2>/dev/null | head -3
+"$BLAST_BIN_DIR/blastdbcmd" -db "$BLASTDB_DIR/$DB" -info 2>/dev/null | head -3 || true
+# blastdbcmd gets SIGPIPE (141) once `head -3` closes its stdin after reading
+# enough lines; harmless (this call is purely informational), but
+# pipefail+set -e otherwise treats that 141 as a real failure and aborts here.
 echo
 
 /usr/bin/time -v python3 scripts/bait_search.py \
