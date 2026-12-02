@@ -216,7 +216,7 @@ def draw_figure(a, loci, order, blocks_up, blocks_down, ctx, groups, org_of,
             ax.text(a.flank * 1.03, y, vclass, ha='left', va='center',
                     fontsize=label_fontsize - 1, color='#777777')
 
-    ax.annotate('relB + relE\n(the anchor)', (a.core_end / 2, (len(order) - 1) * PITCH + 0.75),
+    ax.annotate(f'{a.bait_name}\n(the anchor)', (a.core_end / 2, (len(order) - 1) * PITCH + 0.75),
                ha='center', va='bottom', fontsize=8, fontweight='bold',
                color='#b5620a',
                arrowprops=dict(arrowstyle='-', lw=0.8, color='#b5620a'),
@@ -255,7 +255,7 @@ def draw_figure(a, loci, order, blocks_up, blocks_down, ctx, groups, org_of,
     ax.set_yticks([])
     for sp in ('top', 'right', 'left'):
         ax.spines[sp].set_visible(False)
-    ax.set_xlabel('distance from relB start (bp)', fontsize=9)
+    ax.set_xlabel(f'distance from {a.bait_name} start (bp)', fontsize=9)
     n_isolated = sum(
         1 for l in loci
         if all(len(m) == 1 for _, _, m in blocks_up[l]) and
@@ -264,7 +264,7 @@ def draw_figure(a, loci, order, blocks_up, blocks_down, ctx, groups, org_of,
     # legend-in-prose, pointer to the tsv) moved to this module's own
     # docstring and OUTPUTS.md; the figure itself only needs the number.
     ax.set_title(
-        f'Sequence-homology blocks around relB+relE, {len(loci)} loci '
+        f'Sequence-homology blocks around {a.bait_name}, {len(loci)} loci '
         f'({method_label})\n'
         f'{len(loci) - n_isolated}/{len(loci)} share flanking sequence with '
         '>=1 other locus; same colour = mutually alignable, pale pink = '

@@ -342,7 +342,8 @@ process PANGRAPH_BLOCKS {
     ${pybin} ${projectDir}/scripts/pangraph_blocks.py \\
         --graph ${graph_json} --context ${context_tsv} \\
         --outdir . --out-tables . ${flag} --flank ${params.flank} \\
-        --row-scale ${params.pangraph_row_scale}
+        --row-scale ${params.pangraph_row_scale} \\
+        --bait-name '${params.bait_name}'
     """
 }
 
@@ -367,7 +368,8 @@ process PANGRAPH_ANNOTATED {
     ${PY_VIZ()} ${projectDir}/scripts/pangraph_annotated.py \\
         --graph ${graph_json} --blocks . --context ${context_tsv} \\
         --groups ${groups_tsv} --junctions ${junctions_tsv} \\
-        --summary ${summary_tsv} --outdir . --flank ${params.flank}
+        --summary ${summary_tsv} --outdir . --flank ${params.flank} \\
+        --bait-name '${params.bait_name}'
     """
 }
 
@@ -399,7 +401,7 @@ process PANGRAPH_CONTEXT_SUMMARY {
         --pairwise ${pairwise_tsv} --context ${context_tsv} \\
         --summary ${summary_tsv} --replicons ${replicons_tsv} \\
         --outdir . --out-xlsx pangraph_context_summary.xlsx \\
-        --flank ${params.flank}
+        --flank ${params.flank} --bait-name '${params.bait_name}'
     """
 }
 
@@ -428,7 +430,7 @@ process PANGRAPH_CONTEXT_SUMMARY_ANNOTATED {
         --graph ${graph_json} --blocks . --groups ${groups_tsv} \\
         --pairwise ${pairwise_tsv} --context ${context_tsv} \\
         --junctions ${junctions_tsv} --summary ${summary_tsv} \\
-        --outdir . --flank ${params.flank}
+        --outdir . --flank ${params.flank} --bait-name '${params.bait_name}'
     """
 }
 
@@ -516,7 +518,7 @@ process COLOUR_BLOCKS {
         --outdir . --flank ${params.flank} --vehicle-ends '${params.vehicle_ends}' \\
         --style '${params.colour_blocks_style}' \\
         --groups ${groups_tsv} --junctions ${junctions_tsv} \\
-        --summary ${summary_tsv}
+        --summary ${summary_tsv} --bait-name '${params.bait_name}'
     """
 }
 
@@ -619,6 +621,10 @@ workflow {
           --vehicle_ends STR           comma-separated IS names bracketing the core --
                                         LINEAGE-SPECIFIC, change for a non-relBE bait
                                         [ISEsa1,ISEsa2]
+          --bait_name STR              cosmetic only -- the pangraph/colour_blocks
+                                        figures' title/axis-label/anchor text; change
+                                        this too for a non-relBE bait or the figures
+                                        will still say "relB"/"relBE" [relB+relE]
           --cargo_fa FILE              curated cargo-gene reference [assets/cargo_genes.fa]
 
         Output

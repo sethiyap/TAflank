@@ -90,6 +90,10 @@
 #                 re-running BAIT_SEARCH.
 #   SUBREGIONS=... (default relB:1-240,relE:240-527)
 #   ENDS=ISEsa1,ISEsa2
+#   BAIT_NAME=relB+relE   cosmetic only -- the pangraph/colour_blocks figures'
+#                 own title/axis-label/anchor text. Left at the relBE
+#                 default for another bait, every table is still correct but
+#                 every figure still says "relB"/"relBE".
 #   BLAST_BIN_DIR=/g/data/rg42/blast_env/bin (default)
 #   BAKTA_DB=/g/data/rg42/bakta_db/db-light   BAKTA_SIF=...
 #   VIZ_SIF=...   PANGRAPH_BIN=...
@@ -106,6 +110,7 @@ OUT="${OUT:-/scratch/rg42/$USER/taflank_fanout_$REPLICON}"
 BAIT="${BAIT:-$REPO/anchors/relBE_seed.fa}"
 SUBREGIONS="${SUBREGIONS-relB:1-240,relE:240-527}"   # no :- , '' is valid
 ENDS="${ENDS:-ISEsa1,ISEsa2}"
+BAIT_NAME="${BAIT_NAME:-relB+relE}"
 TIER="${TIER:-FULL}"
 FLANK="${FLANK:-20000}"
 BLAST_BIN_DIR="${BLAST_BIN_DIR:-/g/data/rg42/blast_env/bin}"
@@ -180,6 +185,7 @@ echo "database : $DB"
 echo "bait     : $BAIT  ($(grep -c '^>' "$BAIT") sequence(s))"
 echo "subregion: ${SUBREGIONS:-<none>}"
 echo "ends     : $ENDS"
+echo "bait_name: $BAIT_NAME"
 echo "filters  : tier_a=$TIER  replicon_type=$REPLICON  organism=$ORGANISM  flank=$FLANK"
 echo "blast_bin: $BLAST_BIN_DIR"
 echo "bakta    : $BAKTA  ${BAKTA_SIF:+image=$BAKTA_SIF}"
@@ -196,6 +202,7 @@ ARGS=(-profile gadi
       --bait     "$BAIT"
       --subregions "$SUBREGIONS"
       --vehicle_ends "$ENDS"
+      --bait_name "$BAIT_NAME"
       --tier_a   "$TIER"
       --replicon_type "$REPLICON"
       --organism "$ORGANISM"

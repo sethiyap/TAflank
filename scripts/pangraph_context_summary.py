@@ -73,6 +73,9 @@ def main():
     p.add_argument('--row-scale', type=float, default=0.5,
                    help='row HEIGHT multiplier, see context_summary.py\'s '
                         'own --row-scale for the full explanation')
+    p.add_argument('--bait-name', default='relB+relE',
+                   help='figure text only (title/axis/anchor annotation) -- '
+                        'never affects any table or offset')
     a = p.parse_args()
 
     graph = load_graph(a.graph)
@@ -271,7 +274,7 @@ def main():
                 linespacing=1.3)
         label_rows.append((y, label_obj, c['colour']))
 
-    ax.annotate('relB + relE\n(the anchor)',
+    ax.annotate(f'{a.bait_name}\n(the anchor)',
                ((core_lo + core_hi) / 2, (len(contexts) - 1) * PITCH + 0.75),
                ha='center', va='bottom', fontsize=8, fontweight='bold',
                color='#b5620a',
@@ -305,7 +308,7 @@ def main():
     ax.set_yticks([])
     for sp in ('top', 'right', 'left'):
         ax.spines[sp].set_visible(False)
-    ax.set_xlabel('distance from relB start (bp)', fontsize=9)
+    ax.set_xlabel(f'distance from {a.bait_name} start (bp)', fontsize=9)
     ax.set_title(
         f'{len(contexts)} unique contexts summarising {len(loci)} loci '
         '(pangraph)\n'
@@ -325,7 +328,7 @@ def main():
          dict(facecolor='#6baed6')),
         ('sequence: private (unique to this context)',
          dict(facecolor=PRIVATE_COLOUR)),
-        ('sequence: core (relB + relE)', dict(facecolor=CORE_COLOUR)),
+        (f'sequence: core ({a.bait_name})', dict(facecolor=CORE_COLOUR)),
         ('left-edge swatch = context group (pangraph_groups.tsv), '
          'not a sequence block', dict(facecolor='#999999')),
     ]

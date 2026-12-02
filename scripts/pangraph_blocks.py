@@ -229,6 +229,10 @@ def main():
                         'in one figure; 1.0 is the old, more spread-out '
                         'look')
     p.add_argument('--no-figure', action='store_true')
+    p.add_argument('--bait-name', default='relB+relE',
+                   help='figure text only (title/axis/anchor annotation) -- '
+                        'never affects any table or offset, which are always '
+                        'relative to the actual --bait match')
     a = p.parse_args()
 
     graph = load_graph(a.graph)

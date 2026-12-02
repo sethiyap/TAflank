@@ -73,6 +73,11 @@
 #   relBE metal-resistance lineage; left in place for another bait, every locus
 #   reports VEHICLE-ABSENT and nothing warns you.
 #
+#   BAIT_NAME is cosmetic ONLY -- the pangraph/colour_blocks figures' own
+#   title/axis-label/anchor text. Left at its relBE default for another
+#   bait, every figure still says "relB"/"relBE" even though every table is
+#   correct. qsub -v BAIT=/path/ISEsa1.fa,BAIT_NAME=ISEsa1 env/gadi_run.sh
+#
 #   SUBREGIONS is OPTIONAL and cannot change what is filtered: FULL and
 #   PARALOGUE are decided before it is consulted, qcov>=95 already excludes
 #   single-gene hits, and tier_a=FULL drops ORPHAN_* and PARTIAL alike. It only
@@ -96,6 +101,7 @@ GENOMES="${GENOMES:-$REPO/data/public_16/fasta}"
 BAIT="${BAIT:-$REPO/anchors/relBE_seed.fa}"
 SUBREGIONS="${SUBREGIONS-relB:1-240,relE:240-527}"   # no :- , '' is valid
 ENDS="${ENDS:-ISEsa1,ISEsa2}"
+BAIT_NAME="${BAIT_NAME:-relB+relE}"
 TIER="${TIER:-FULL}"
 REPLICON="${REPLICON:-plasmid}"
 ORGANISM="${ORGANISM:-all}"
@@ -188,6 +194,7 @@ echo "database : ${DB:-<built from $GENOMES>}"
 echo "bait     : $BAIT  ($(grep -c '^>' "$BAIT") sequence(s))"
 echo "subregion: ${SUBREGIONS:-<none>}"
 echo "ends     : $ENDS"
+echo "bait_name: $BAIT_NAME"
 echo "filters  : tier_a=$TIER  replicon_type=$REPLICON  organism=$ORGANISM  flank=$FLANK"
 echo "bakta    : $BAKTA${BAKTA:+  ${BAKTA_SIF:+image=$BAKTA_SIF}}"
 echo "viz      : $VIZ${VIZ:+  ${VIZ_SIF:+image=$VIZ_SIF}}"
@@ -200,6 +207,7 @@ ARGS=(-profile gadi_single
       --bait     "$BAIT"
       --subregions "$SUBREGIONS"
       --vehicle_ends "$ENDS"
+      --bait_name "$BAIT_NAME"
       --tier_a   "$TIER"
       --replicon_type "$REPLICON"
       --organism "$ORGANISM"

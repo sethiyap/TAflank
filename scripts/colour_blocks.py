@@ -594,6 +594,9 @@ def main():
                         'when the same exact DR is found in >=2 loci (a '
                         'lone, unrepeated short match is not shown: with '
                         'TSDs this short, one observation is not evidence)')
+    p.add_argument('--bait-name', default='relB+relE',
+                   help='figure text only (title/axis label) -- never '
+                        'affects any table or offset')
     a = p.parse_args()
 
     simple = a.style == 'simple'
@@ -937,7 +940,7 @@ def main():
 
     ax.axvline(0, color='#1f77b4', lw=1.3, ls='--', zorder=4)
     ax.text(0, (len(loci) - 1) * PITCH + 0.30 + 0.26 * (deepest + 1),
-            ' relB start (bait = 0)', fontsize=7.5, color='#1f77b4',
+            f' {a.bait_name} start (bait = 0)', fontsize=7.5, color='#1f77b4',
             ha='left', va='bottom')
     # the recurring boundary, drawn so it can be checked rather than asserted
     ax.axvline(-3898, color='#ff7f0e', lw=0.9, ls=':', zorder=2)
@@ -1012,8 +1015,8 @@ def main():
                                facecolor=grp['group_colour'], edgecolor='none',
                                clip_on=False))
     ax.set_yticks([])
-    ax.set_xlabel('position relative to relB start (bp)', fontsize=9,
-              labelpad=6)
+    ax.set_xlabel(f'position relative to {a.bait_name} start (bp)',
+              fontsize=9, labelpad=6)
     if not a.xlim:
         ax.set_xticks(range(-a.flank, a.flank + 1, 5000))
         ax.set_xticklabels([f'{v//1000:+d} kb' if v else '0'
@@ -1034,13 +1037,13 @@ def main():
               'results/junctions*.tsv, colour = which exact repeat) -- a '
               'lone, unrepeated match is not marked here'
               if any_dr_drawn else '')
-    ax.set_title(('relBE flanking architecture, aligned on the bait'
+    ax.set_title((f'{a.bait_name} flanking architecture, aligned on the bait'
                   + scope + zoom_note + '\n'
                   'IS = mustard (which element is in the label, not the '
                   'colour); strand is the way each block points, not a colour'
                   + dr_note
                   if simple else
-                  f'relBE flanking architecture, aligned on the bait'
+                  f'{a.bait_name} flanking architecture, aligned on the bait'
                   f'   [palette: {a.palette}]\n'
                  'IS colour = family, shade = element within it; '
                  'cargo below each line. CDS colour = gene family; the same '
