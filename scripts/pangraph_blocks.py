@@ -304,6 +304,7 @@ def main():
         fa = NS()
         fa.flank, fa.core_start, fa.core_end = a.flank, core_lo, core_hi
         fa.outdir, fa.out_tables = a.outdir, a.out_tables
+        fa.bait_name = a.bait_name
         draw_figure(fa, loci, order, blocks_up, blocks_down, ctx, groups,
                    org_of, method_label='pangraph v1.4.0, N-way alignment graph',
                    filename_stem='pangraph_blocks',
