@@ -152,16 +152,10 @@ def main():
         })
 
     # Context NUMBER (above) stays size-ranked -- it is each context's
-    # identity, referenced in the xlsx and across runs. Figure ROW ORDER is
-    # a separate concern (same split groups.py already makes for the
-    # structural-groups swatch vs. pangraph_blocks.py's own row order):
-    # cluster_order() on each context's medoid, using the same shared-bp
-    # data that decides the blocks' own colours -- "similar" here means
-    # "shares sequence with", the thing the figure is actually showing, not
-    # a gene/IS architecture that colour_blocks.py's own figure reads for.
-    rep_to_ctx = {c['rep']: c for c in contexts}
-    draw_order = cluster_order(list(rep_to_ctx), mutual, a.flank)
-    contexts_drawn = [rep_to_ctx[rep] for rep in draw_order]
+    # identity, referenced in the xlsx and across runs, and is unaffected by
+    # which figure (all/shared/singletons, below) a context ends up drawn
+    # in. Figure ROW ORDER is a separate, per-figure concern computed inside
+    # render_contexts() -- see its own comment.
 
     # ---------------- Excel workbook ----------------
     import openpyxl
@@ -221,6 +215,15 @@ def main():
     print(f'{len(contexts)} contexts ({len(loci)} loci) -> {a.out_xlsx}')
 
     # ---------------- figure: one row per context ----------------
+    # Split into three views: everything (unchanged filename, for anyone
+    # already pointing at it), contexts SHARED by >=2 loci (the comparable,
+    # interesting ones -- usually a small fraction and the one worth
+    # reading closely), and SINGLETONS (private to exactly one locus --
+    # bulk, lower-priority, but kept as its own complete reference rather
+    # than dropped). Splitting this way, rather than paginating by count
+    # like colour_blocks.py's main figure, is possible here because context
+    # rows are already far fewer than loci (each context can represent many
+    # loci), so the "shared" figure alone is usually short enough to read.
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -230,124 +233,152 @@ def main():
     # scale alongside PITCH/H rather than staying fixed.
     PITCH, H = 1.0 * a.row_scale, 0.94 * a.row_scale
     label_fontsize = 7.2 * (0.5 + 0.5 * a.row_scale)
-    fig_h = PITCH * len(contexts) + 2.2
-    fig, ax = plt.subplots(figsize=(14, fig_h))
-    cap_fig_dpi(fig)
 
-    label_rows = []   # (y, text object, swatch colour) -- swatch is placed
-                       # AFTER the text is rendered and measured, see below
-    for i, c in enumerate(contexts_drawn):
-        y = (len(contexts) - 1 - i) * PITCH
-        rep = c['rep']
-        for side, bl in (('up', blocks_up[rep]), ('down', blocks_down[rep])):
-            for d0, d1, mem in bl:
-                x0 = -d1 if side == 'up' else d0
-                x1 = -d0 if side == 'up' else d1
-                if x1 <= x0:
-                    continue
-                fc, _ = colour_for(mem)
-                ax.add_patch(Rectangle((x0, y - H / 2), x1 - x0, H,
-                                       facecolor=fc, edgecolor='white',
-                                       lw=0.4, zorder=2))
-        ax.add_patch(Rectangle((core_lo, y - H / 2), core_hi - core_lo, H,
-                               facecolor=CORE_COLOUR, edgecolor='white',
-                               lw=0.5, zorder=3))
-        acc = rep.split('__')[0]
-        n = len(c['members'])
-        MAX_SHOWN = 10
-        accs = [m.split('__')[0] for m in c['members']]
-        shown = [f'{x}*' if n > 1 and x == acc else x for x in accs[:MAX_SHOWN]]
-        mem_str = ', '.join(shown)
-        if len(accs) > MAX_SHOWN:
-            mem_str += f', +{len(accs) - MAX_SHOWN} more'
-        # Right-anchored just left of the plotted data, so the text grows
-        # LEFTWARD and can never collide with the arrows/blocks to its right
-        # regardless of how long the member list is -- the same convention
-        # colour_blocks.py/pangraph_annotated.py use for their row labels.
-        # The swatch (below) is placed by MEASURING this text's rendered
-        # width, not a fixed data-unit offset guess, which is what put the
-        # swatch on top of the text itself in an earlier version of this
-        # figure.
-        label_obj = ax.text(-a.flank * 1.02, y,
-                f"Context {c['number']:02d}  (n={n})\n{mem_str}",
-                ha='right', va='center', fontsize=label_fontsize,
-                linespacing=1.3)
-        label_rows.append((y, label_obj, c['colour']))
+    def render_contexts(ctx_subset, out_stem, kind_label):
+        # Figure ROW ORDER (independent of context NUMBER, which stays
+        # size-ranked across the whole run): cluster_order() on each
+        # context's medoid, using the same shared-bp data that decides the
+        # blocks' own colours -- "similar" here means "shares sequence
+        # with", the thing the figure is actually showing, not a gene/IS
+        # architecture that colour_blocks.py's own figure reads for.
+        # Recomputed per subset so each figure's own rows cluster among
+        # themselves, not inherit gaps from contexts excluded from it.
+        n_loci_subset = sum(len(c['members']) for c in ctx_subset)
+        rep_to_ctx = {c['rep']: c for c in ctx_subset}
+        draw_order = cluster_order(list(rep_to_ctx), mutual, a.flank)
+        contexts_drawn = [rep_to_ctx[rep] for rep in draw_order]
 
-    ax.annotate(f'{a.bait_name}\n(the anchor)',
-               ((core_lo + core_hi) / 2, (len(contexts) - 1) * PITCH + 0.75),
-               ha='center', va='bottom', fontsize=8, fontweight='bold',
-               color='#b5620a',
-               arrowprops=dict(arrowstyle='-', lw=0.8, color='#b5620a'),
-               xytext=((core_lo + core_hi) / 2, (len(contexts) - 1) * PITCH + 1.3))
-    ax.axvline(0, color='#999999', lw=0.6, ls=':', zorder=1)
-    ax.set_xlim(-a.flank * 1.32, a.flank * 1.12)
-    ax.set_ylim(-0.8, (len(contexts) - 1) * PITCH + 1.9)
+        fig_h = PITCH * len(ctx_subset) + 2.2
+        fig, ax = plt.subplots(figsize=(14, fig_h))
+        cap_fig_dpi(fig)
 
-    # Context-group swatch, placed a MEASURED gap to the left of each
-    # label's own rendered width -- see the comment where label_obj is
-    # created above.
-    fig.canvas.draw()
-    renderer = fig.canvas.get_renderer()
-    for y, label_obj, colour in label_rows:
-        bbox = label_obj.get_window_extent(renderer=renderer)
-        y_px = ax.transData.transform((0, y))[1]
-        inv = ax.transData.inverted()
-        (x_right, _) = inv.transform((bbox.x0 - 6, y_px))   # 6 px gap
-        x_left = x_right - a.flank * 0.045                  # fixed swatch width
-        ax.add_patch(Rectangle((x_left, y - 0.26 * a.row_scale),
-                               x_right - x_left, 0.52 * a.row_scale,
-                               facecolor=colour, edgecolor='black',
-                               lw=0.5, clip_on=False))
+        label_rows = []   # (y, text object, swatch colour) -- swatch is
+                           # placed AFTER the text is rendered and measured,
+                           # see below
+        for i, c in enumerate(contexts_drawn):
+            y = (len(ctx_subset) - 1 - i) * PITCH
+            rep = c['rep']
+            for side, bl in (('up', blocks_up[rep]), ('down', blocks_down[rep])):
+                for d0, d1, mem in bl:
+                    x0 = -d1 if side == 'up' else d0
+                    x1 = -d0 if side == 'up' else d1
+                    if x1 <= x0:
+                        continue
+                    fc, _ = colour_for(mem)
+                    ax.add_patch(Rectangle((x0, y - H / 2), x1 - x0, H,
+                                           facecolor=fc, edgecolor='white',
+                                           lw=0.4, zorder=2))
+            ax.add_patch(Rectangle((core_lo, y - H / 2), core_hi - core_lo, H,
+                                   facecolor=CORE_COLOUR, edgecolor='white',
+                                   lw=0.5, zorder=3))
+            acc = rep.split('__')[0]
+            n = len(c['members'])
+            MAX_SHOWN = 10
+            accs = [m.split('__')[0] for m in c['members']]
+            shown = [f'{x}*' if n > 1 and x == acc else x for x in accs[:MAX_SHOWN]]
+            mem_str = ', '.join(shown)
+            if len(accs) > MAX_SHOWN:
+                mem_str += f', +{len(accs) - MAX_SHOWN} more'
+            # Right-anchored just left of the plotted data, so the text grows
+            # LEFTWARD and can never collide with the arrows/blocks to its right
+            # regardless of how long the member list is -- the same convention
+            # colour_blocks.py/pangraph_annotated.py use for their row labels.
+            # The swatch (below) is placed by MEASURING this text's rendered
+            # width, not a fixed data-unit offset guess, which is what put the
+            # swatch on top of the text itself in an earlier version of this
+            # figure.
+            label_obj = ax.text(-a.flank * 1.02, y,
+                    f"Context {c['number']:02d}  (n={n})\n{mem_str}",
+                    ha='right', va='center', fontsize=label_fontsize,
+                    linespacing=1.3)
+            label_rows.append((y, label_obj, c['colour']))
 
-    step = 5000
-    ticks = list(range(-a.flank, a.flank + 1, step))
-    ax.set_xticks(ticks)
-    ax.set_xticklabels([f'{v/1000:+.0f} kb' if v else '0' for v in ticks],
-                       fontsize=8)
-    ax.set_yticks([])
-    for sp in ('top', 'right', 'left'):
-        ax.spines[sp].set_visible(False)
-    ax.set_xlabel(f'distance from {a.bait_name} start (bp)', fontsize=9)
-    ax.set_title(
-        f'{len(contexts)} unique contexts summarising {len(loci)} loci '
-        '(pangraph)\n'
-        'one row = one context, drawn from its medoid (most-typical) '
-        f'member; see {os.path.basename(a.out_xlsx)} for every locus '
-        'in each context\n'
-        'block colour = pangraph sequence identity (same colour = same set '
-        'of loci sharing that exact block); pale pink = private to this '
-        'context; left-edge swatch = context-group colour\n'
-        'row order = shared sequence (same signal as the block colours) -- '
-        'contexts with numbers out of sequence sit next to the one they '
-        'share the most DNA with, not ranked by size top to bottom',
-        fontsize=10, pad=16)
+        ax.annotate(f'{a.bait_name}\n(the anchor)',
+                   ((core_lo + core_hi) / 2, (len(ctx_subset) - 1) * PITCH + 0.75),
+                   ha='center', va='bottom', fontsize=8, fontweight='bold',
+                   color='#b5620a',
+                   arrowprops=dict(arrowstyle='-', lw=0.8, color='#b5620a'),
+                   xytext=((core_lo + core_hi) / 2, (len(ctx_subset) - 1) * PITCH + 1.3))
+        ax.axvline(0, color='#999999', lw=0.6, ls=':', zorder=1)
+        ax.set_xlim(-a.flank * 1.32, a.flank * 1.12)
+        ax.set_ylim(-0.8, (len(ctx_subset) - 1) * PITCH + 1.9)
 
-    legend_items = [
-        ('sequence: shared (colour = which loci share it)',
-         dict(facecolor='#6baed6')),
-        ('sequence: private (unique to this context)',
-         dict(facecolor=PRIVATE_COLOUR)),
-        (f'sequence: core ({a.bait_name})', dict(facecolor=CORE_COLOUR)),
-        ('left-edge swatch = context group (pangraph_groups.tsv), '
-         'not a sequence block', dict(facecolor='#999999')),
-    ]
-    for i, (label, spec) in enumerate(legend_items):
-        yy = -1.4 - i * 0.4
-        xx = -a.flank * 1.30
-        ax.add_patch(Rectangle((xx, yy - 0.12), a.flank * 0.04, 0.24,
-                               edgecolor='black', lw=0.4, clip_on=False,
-                               **spec))
-        ax.text(xx + a.flank * 0.06, yy, label, fontsize=6.5, va='center',
-               clip_on=False)
+        # Context-group swatch, placed a MEASURED gap to the left of each
+        # label's own rendered width -- see the comment where label_obj is
+        # created above.
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        for y, label_obj, colour in label_rows:
+            bbox = label_obj.get_window_extent(renderer=renderer)
+            y_px = ax.transData.transform((0, y))[1]
+            inv = ax.transData.inverted()
+            (x_right, _) = inv.transform((bbox.x0 - 6, y_px))   # 6 px gap
+            x_left = x_right - a.flank * 0.045                  # fixed swatch width
+            ax.add_patch(Rectangle((x_left, y - 0.26 * a.row_scale),
+                                   x_right - x_left, 0.52 * a.row_scale,
+                                   facecolor=colour, edgecolor='black',
+                                   lw=0.5, clip_on=False))
 
-    os.makedirs(a.outdir, exist_ok=True)
-    savefig_capped(fig, os.path.join(a.outdir, 'pangraph_context_summary.png'),
-                  dpi=200, bbox_inches='tight')
-    savefig_capped(fig, os.path.join(a.outdir, 'pangraph_context_summary.svg'),
-                  bbox_inches='tight')
-    plt.close(fig)
-    print(f'-> {a.outdir}/pangraph_context_summary.png  .svg')
+        step = 5000
+        ticks = list(range(-a.flank, a.flank + 1, step))
+        ax.set_xticks(ticks)
+        ax.set_xticklabels([f'{v/1000:+.0f} kb' if v else '0' for v in ticks],
+                           fontsize=8)
+        ax.set_yticks([])
+        for sp in ('top', 'right', 'left'):
+            ax.spines[sp].set_visible(False)
+        ax.set_xlabel(f'distance from {a.bait_name} start (bp)', fontsize=9)
+        ax.set_title(
+            f'{len(ctx_subset)} {kind_label} contexts summarising '
+            f'{n_loci_subset} loci (pangraph)\n'
+            'one row = one context, drawn from its medoid (most-typical) '
+            f'member; see {os.path.basename(a.out_xlsx)} for every locus '
+            'in each context\n'
+            'block colour = pangraph sequence identity (same colour = same set '
+            'of loci sharing that exact block); pale pink = private to this '
+            'context; left-edge swatch = context-group colour\n'
+            'row order = shared sequence (same signal as the block colours) -- '
+            'contexts with numbers out of sequence sit next to the one they '
+            'share the most DNA with, not ranked by size top to bottom',
+            fontsize=10, pad=16)
+
+        legend_items = [
+            ('sequence: shared (colour = which loci share it)',
+             dict(facecolor='#6baed6')),
+            ('sequence: private (unique to this context)',
+             dict(facecolor=PRIVATE_COLOUR)),
+            (f'sequence: core ({a.bait_name})', dict(facecolor=CORE_COLOUR)),
+            ('left-edge swatch = context group (pangraph_groups.tsv), '
+             'not a sequence block', dict(facecolor='#999999')),
+        ]
+        for i, (label, spec) in enumerate(legend_items):
+            yy = -1.4 - i * 0.4
+            xx = -a.flank * 1.30
+            ax.add_patch(Rectangle((xx, yy - 0.12), a.flank * 0.04, 0.24,
+                                   edgecolor='black', lw=0.4, clip_on=False,
+                                   **spec))
+            ax.text(xx + a.flank * 0.06, yy, label, fontsize=6.5, va='center',
+                   clip_on=False)
+
+        os.makedirs(a.outdir, exist_ok=True)
+        savefig_capped(fig, os.path.join(a.outdir, f'{out_stem}.png'),
+                      dpi=200, bbox_inches='tight')
+        savefig_capped(fig, os.path.join(a.outdir, f'{out_stem}.svg'),
+                      bbox_inches='tight')
+        plt.close(fig)
+        print(f'-> {a.outdir}/{out_stem}.png  .svg  '
+             f'({len(ctx_subset)} contexts, {n_loci_subset} loci)')
+
+    shared_contexts = [c for c in contexts if len(c['members']) >= 2]
+    singleton_contexts = [c for c in contexts if len(c['members']) == 1]
+    render_contexts(contexts, 'pangraph_context_summary', 'unique')
+    if shared_contexts:
+        render_contexts(shared_contexts, 'pangraph_context_summary_shared',
+                        'shared (>=2 loci)')
+    if singleton_contexts:
+        render_contexts(singleton_contexts,
+                        'pangraph_context_summary_singletons',
+                        'singleton (1 locus each)')
 
 
 if __name__ == '__main__':

@@ -597,6 +597,12 @@ def main():
     p.add_argument('--bait-name', default='relB+relE',
                    help='figure text only (title/axis label) -- never '
                         'affects any table or offset')
+    p.add_argument('--loci-per-page', type=int, default=50,
+                   help='split the main figure into this many loci per '
+                        'file once there are more loci than this -- at a '
+                        'few hundred+ loci, one file is too tall to read '
+                        'at any zoom. 0 disables splitting (always one '
+                        'file, however tall)')
     a = p.parse_args()
 
     simple = a.style == 'simple'
@@ -740,22 +746,7 @@ def main():
     n_lrow = -(-len(blocks) // NCOL)
     leg_h = 0.20 * sum(max(len(b[2]) for b in blocks[i * NCOL:(i + 1) * NCOL]) + 1.45
                        for i in range(n_lrow))
-    main_h = 0.78 * PITCH * (len(loci) + (0 if a.no_schematic else 1.7)) + 2.0
     grp_h = 0.34 * (len(group_rows) + 1.3) if group_rows else 0
-
-    fig = plt.figure(figsize=(15, main_h + leg_h + grp_h))
-    cap_fig_dpi(fig)
-    if group_rows:
-        gs = fig.add_gridspec(3, 1, height_ratios=[main_h, grp_h, leg_h],
-                              hspace=0.08 + 0.7 / main_h)
-        ax, gp, lg = (fig.add_subplot(gs[0]), fig.add_subplot(gs[1]),
-                     fig.add_subplot(gs[2]))
-    else:
-        gs = fig.add_gridspec(2, 1, height_ratios=[main_h, leg_h],
-                          hspace=0.10 + 0.9 / main_h)
-        ax, lg = fig.add_subplot(gs[0]), fig.add_subplot(gs[1])
-        gp = None
-
     # simple: one row -- CDS a thin underlay, IS and cargo full height on it
     H_CDS, H_IS, H_CARGO = (0.12, 0.40, 0.40) if simple else (0.17, 0.40, 0.30)
     IS_DY, CARGO_DY = (0.0, 0.0) if simple else (0.34, -0.36)
@@ -769,310 +760,350 @@ def main():
     else:
         X0, X1 = -a.flank, a.flank
     XW = X1 - X0
-    any_dr_drawn = False   # tracks whether the dagger footnote is needed
-    label_rows = []   # (lid, y, text object) -- swatches are placed after
-                       # axis limits are final, see the note below the loop
-    for i, lid in enumerate(loci):
-        y = (len(loci) - 1 - i) * PITCH
-        feats = by_locus[lid]
-        plan = plans[lid]
-        offs = [int(r['offset_from_bait']) for r in feats]
-        lo, hi = max(X0, min(offs + [X0])), min(X1, max(offs + [X1]))
-        ax.plot([lo, hi], [y, y], color='#d9d9d9', lw=1.0, zorder=0,
-                solid_capstyle='butt')
 
-        for fi, r in enumerate(feats):
-            o = int(r['offset_from_bait'])
-            w = int(r['end']) - int(r['start']) + 1
-            # Clip to the display range. Without this a feature at -12 kb is
-            # still drawn in a figure zoomed to -8 kb, and matplotlib parks it
-            # against the axes edge -- on top of the locus labels, looking
-            # like data that is actually off-screen.
-            vo, ve = max(o, X0), min(o + w, X1)
-            if ve <= vo:
-                plan.pop(fi, None)
-                continue
-            o, w = vo, ve - vo
-            ft, nm = r['feature_type'], r['name']
-            clipped = r.get('clipped_at_window_edge', 'no') not in ('no', '-', '')
+    def render_page(page_loci, out_stem, page_note=''):
+        """One PITCH/legend/schematic-consistent figure, drawing only
+        page_loci (a chunk of the globally-ordered `loci`, or all of it when
+        --loci-per-page doesn't split). PITCH/NCOL/leg_h/grp_h above are
+        shared across every page on purpose, so rows look identical
+        regardless of which page they land on; only main_h (this page's row
+        count) differs."""
+        main_h = 0.78 * PITCH * (len(page_loci) + (0 if a.no_schematic else 1.7)) + 2.0
+        fig = plt.figure(figsize=(15, main_h + leg_h + grp_h))
+        cap_fig_dpi(fig)
+        if group_rows:
+            gs = fig.add_gridspec(3, 1, height_ratios=[main_h, grp_h, leg_h],
+                                  hspace=0.08 + 0.7 / main_h)
+            ax, gp, lg = (fig.add_subplot(gs[0]), fig.add_subplot(gs[1]),
+                         fig.add_subplot(gs[2]))
+        else:
+            gs = fig.add_gridspec(2, 1, height_ratios=[main_h, leg_h],
+                              hspace=0.10 + 0.9 / main_h)
+            ax, lg = fig.add_subplot(gs[0]), fig.add_subplot(gs[1])
+            gp = None
 
-            if ft == 'CDS':
-                fid = cds_fam.get((lid, r['start'], r['end']))
-                # A recurring family (>=min-family-loci, from gene_families.tsv)
-                # gets its hash colour in EITHER style, not just 'tracks' --
-                # otherwise a block like the RcnA/chromate cassette (named by
-                # Bakta/GenBank, not by the curated cargo regex) is invisible
-                # in the default 'simple' figure precisely because it has no
-                # cargo-tier name, the same gap that left it unlabelled.
-                # Singletons (no fid) keep flat grey either way: with only one
-                # occurrence, a colour would assert a recurring pattern that
-                # was never tested.
+        any_dr_drawn = False   # tracks whether the dagger footnote is needed
+        label_rows = []   # (lid, y, text object) -- swatches are placed after
+                           # axis limits are final, see the note below the loop
+        for i, lid in enumerate(page_loci):
+            y = (len(page_loci) - 1 - i) * PITCH
+            feats = by_locus[lid]
+            plan = plans[lid]
+            offs = [int(r['offset_from_bait']) for r in feats]
+            lo, hi = max(X0, min(offs + [X0])), min(X1, max(offs + [X1]))
+            ax.plot([lo, hi], [y, y], color='#d9d9d9', lw=1.0, zorder=0,
+                    solid_capstyle='butt')
+
+            for fi, r in enumerate(feats):
+                o = int(r['offset_from_bait'])
+                w = int(r['end']) - int(r['start']) + 1
+                # Clip to the display range. Without this a feature at -12 kb is
+                # still drawn in a figure zoomed to -8 kb, and matplotlib parks it
+                # against the axes edge -- on top of the locus labels, looking
+                # like data that is actually off-screen.
+                vo, ve = max(o, X0), min(o + w, X1)
+                if ve <= vo:
+                    plan.pop(fi, None)
+                    continue
+                o, w = vo, ve - vo
+                ft, nm = r['feature_type'], r['name']
+                clipped = r.get('clipped_at_window_edge', 'no') not in ('no', '-', '')
+
+                if ft == 'CDS':
+                    fid = cds_fam.get((lid, r['start'], r['end']))
+                    # A recurring family (>=min-family-loci, from gene_families.tsv)
+                    # gets its hash colour in EITHER style, not just 'tracks' --
+                    # otherwise a block like the RcnA/chromate cassette (named by
+                    # Bakta/GenBank, not by the curated cargo regex) is invisible
+                    # in the default 'simple' figure precisely because it has no
+                    # cargo-tier name, the same gap that left it unlabelled.
+                    # Singletons (no fid) keep flat grey either way: with only one
+                    # occurrence, a colour would assert a recurring pattern that
+                    # was never tested.
+                    ax.add_patch(Polygon(
+                        gene_arrow(o, w, y, H_CDS, r['strand'], HEAD), closed=True,
+                        facecolor=(cds_family_colour(fid) if fid else
+                                   (SIMPLE['cds'] if simple else '#f0f0f0')),
+                        edgecolor=('#9e9e9e' if fid else
+                                  ('#cccccc' if simple else '#bdbdbd')),
+                        lw=0.3 if simple else 0.35, zorder=1))
+                    continue
+
+                h = H_IS if ft == 'IS' else H_CARGO
+                yy = y + (IS_DY if ft == 'IS' else CARGO_DY)
+                c = (simple_colour(ft, nm, r['strand']) if simple else
+                     is_colour.get(nm) if ft == 'IS' else colour(nm))
+                frag = r.get('cov_class') == 'fragment'
                 ax.add_patch(Polygon(
-                    gene_arrow(o, w, y, H_CDS, r['strand'], HEAD), closed=True,
-                    facecolor=(cds_family_colour(fid) if fid else
-                               (SIMPLE['cds'] if simple else '#f0f0f0')),
-                    edgecolor=('#9e9e9e' if fid else
-                              ('#cccccc' if simple else '#bdbdbd')),
-                    lw=0.3 if simple else 0.35, zorder=1))
+                    gene_arrow(o, w, yy, h, r['strand'], HEAD), closed=True,
+                    facecolor=c,
+                    edgecolor='black' if not clipped else '#555555', lw=0.9,
+                    linestyle='-' if not clipped else (0, (1.4, 1.0)),
+                    hatch='///' if frag else None, alpha=0.95, zorder=3))
+                dr = junctions.get((lid, nm, r['start'], r['end']))
+                if dr:
+                    dr_ticks(ax, o, w, yy, h, dr['same_dr_colour'])
+                    any_dr_drawn = True
+                # name the vehicle and the small-but-decisive fragments
+                if fi in plan:
+                    lvl = plan[fi]
+                    emph = nm in ends or nm in ('relB', 'relE')
+                    ax.annotate(
+                        f'{nm}\n{w} bp' if frag else nm,
+                        (o + w / 2, y + (IS_DY if ft == 'IS' else CARGO_DY)
+                         + h / 2 + 0.12 + 0.26 * lvl),
+                        ha='center', va='bottom',
+                        fontsize=6.0 if emph else 5.4,
+                        fontweight='bold' if emph else 'normal',
+                        color='#111111' if emph else '#444444',
+                        zorder=5, linespacing=0.95,
+                        arrowprops=dict(arrowstyle='-', lw=0.4,
+                                        color='#aaaaaa') if lvl else None)
+
+            # ---- one copy, interrupted: bracket its pieces ----
+            by_name = {}
+            for r in feats:
+                if r['feature_type'] == 'IS':
+                    by_name.setdefault(r['name'], []).append(r)
+            interrupted = {r['nested_in'] for r in feats if r.get('nested_in')}
+            for nm, parts in by_name.items():
+                if nm not in interrupted or len(parts) < 2:
+                    continue
+                parts.sort(key=lambda r: int(r['offset_from_bait']))
+                x0 = (int(parts[0]['offset_from_bait'])
+                      + int(parts[0]['end']) - int(parts[0]['start']) + 1)
+                x1 = int(parts[-1]['offset_from_bait'])
+                tot = sum(int(r['end']) - int(r['start']) + 1 for r in parts)
+                # above the deepest label on this row, or it lands on top of them
+                yb = (y + IS_DY + H_IS / 2 + 0.12
+                      + 0.26 * (max(plan.values(), default=0) + 1))
+                ax.plot([x0, x0, x1, x1], [yb - 0.07, yb, yb, yb - 0.07],
+                        color='#444444', lw=0.7, zorder=2)
+                ax.annotate(f'one {nm}, {tot} bp in {len(parts)} pieces',
+                            ((x0 + x1) / 2, yb + 0.02), ha='center', va='bottom',
+                            fontsize=5.0, color='#444444', style='italic',
+                            zorder=5)
+
+            if not any(r['feature_type'] == 'CDS' for r in feats):
+                ax.text(X0 - XW * 0.02, y - 0.62, 'no CDS in the GenBank record',
+                        fontsize=5.8, style='italic', color='#aa0000',
+                        ha='left', va='center')
+            cls = ctx.get(lid, {}).get('vehicle_class', '?')
+            acc = lid.split('__')[0]
+            org = short_organism(meta.get(acc, {}).get('organism', ''))
+            label_obj = ax.text(X0 - XW * 0.045, y, f'{acc}\n{org}', ha='right',
+                                va='center', fontsize=7.2, linespacing=1.25,
+                                style='italic' if org else 'normal')
+            label_rows.append((lid, y, label_obj))
+            cls_obj = ax.text(X1 + XW * 0.02, y, cls, ha='left', va='center',
+                              fontsize=7,
+                              color={'VEHICLE-INTACT': '#1a7f1a',
+                                     'VEHICLE-DECAYED': '#b8860b',
+                                     'VEHICLE-HALF': '#d2691e'}.get(cls, '#999999'),
+                              fontweight='bold')
+            rep = ctx.get(lid, {}).get('replicon_type', '')
+            label_rows.append(('__replicon__', y, cls_obj, rep))
+            # core_class is a SECOND, independent axis -- vehicle_class never
+            # looks at cytb/czc/relB/relE/hok_gef at all, so a locus can be
+            # VEHICLE-INTACT with an incomplete core or VEHICLE-HALF with a
+            # complete one (CP010512 here: half vehicle, full core). Drawn
+            # smaller, on its own line, so it reads as a qualifier, not a
+            # restatement of the line above it.
+            ccls = ctx.get(lid, {}).get('core_class', '')
+            if ccls:
+                ax.text(X1 + XW * 0.02, y - 0.24, ccls, ha='left', va='center',
+                        fontsize=5.6,
+                        color={'CORE-INTACT': '#1a7f1a',
+                               'CORE-DEGRADED': '#b8860b',
+                               'CORE-PARTIAL': '#d2691e'}.get(ccls, '#999999'))
+            # Inc-type, from PlasmidFinder on the WHOLE parent replicon
+            # (summary.tsv's plasmidfinder_replicons -- CLAUDE.md slide 11 calls
+            # out IncFIB turning up twice, which the bare plasmid/chromosome dot
+            # below can't distinguish).
+            inc = summary.get(lid, {}).get('plasmidfinder_replicons', '')
+            if inc and inc != '-':
+                incs = inc.split(',')
+                inc_txt = ', '.join(incs[:2]) + (f' +{len(incs) - 2}'
+                                                 if len(incs) > 2 else '')
+                ax.text(X1 + XW * 0.02, y - 0.48, inc_txt, ha='left',
+                        va='center', fontsize=5.2, color='#666666',
+                        style='italic')
+
+        ytop = (len(page_loci) - 1) * PITCH
+        if not simple:
+            for dy, lab in ((0.34, 'IS'), (0.0, 'CDS'), (-0.36, 'cargo')):
+                ax.text(X1 + XW * 0.21, ytop + dy, lab, fontsize=6.4, va='center',
+                        ha='right', color='#777777', style='italic')
+        has_rep = any(ctx.get(l, {}).get('replicon_type') in ('plasmid', 'chromosome')
+                     for l in page_loci)
+        if has_rep:
+            ax.plot([], [], marker='o', markersize=5.5, markerfacecolor='#444444',
+                    markeredgecolor='none', ls='', label='plasmid')
+            ax.plot([], [], marker='_', markersize=9, markeredgewidth=1.8,
+                    markerfacecolor='none', markeredgecolor='#444444', ls='',
+                    label='chromosome')
+            ax.legend(loc='lower left', bbox_to_anchor=(1.0, 1.0), fontsize=6.6,
+                      frameon=False, handletextpad=0.3, borderaxespad=0,
+                      title='replicon', title_fontsize=6.8)
+
+        y_sch = -1.55 * PITCH
+        sch_depth = 0
+        if not a.no_schematic:
+            sch_depth = draw_schematic(ax, rows, y_sch, X0, X1, HEAD, 0.40, ends)
+
+        ax.axvline(0, color='#1f77b4', lw=1.3, ls='--', zorder=4)
+        ax.text(0, (len(page_loci) - 1) * PITCH + 0.30 + 0.26 * (deepest + 1),
+                f' {a.bait_name} start (bait = 0)', fontsize=7.5, color='#1f77b4',
+                ha='left', va='bottom')
+        # the recurring boundary, drawn so it can be checked rather than asserted
+        ax.axvline(-3898, color='#ff7f0e', lw=0.9, ls=':', zorder=2)
+        ybot = (y_sch - 0.95 - 0.26 * sch_depth) if not a.no_schematic else -1.35
+        ax.text(-3898, ybot, '-3898', fontsize=6.5, color='#ff7f0e', ha='center')
+
+        zoom_note = ''
+        if a.xlim:
+            lo_x, hi_x = (int(v) for v in a.xlim.split(','))
+            span = hi_x - lo_x
+            # Count what the zoom puts off-screen and say so. A figure that
+            # silently drops a third of its IS calls looks like a finding.
+            n_out = sum(1 for r in rows
+                        if r['feature_type'] in ('IS', 'cargo')
+                        and (int(r['offset_from_bait'])
+                             + int(r['end']) - int(r['start']) + 1 < lo_x
+                             or int(r['offset_from_bait']) > hi_x))
+            ax.set_xlim(lo_x - span * 0.32, hi_x + span * 0.14)
+            step = 1000 if span <= 12000 else 5000
+            ticks = list(range(-(-lo_x // step) * step, hi_x + 1, step))
+            ax.set_xticks(ticks)
+            ax.set_xticklabels([f'{v/1000:+.0f} kb' if v else '0' for v in ticks],
+                               fontsize=7.5)
+            zoom_note = (f'   zoom {lo_x:+d}..{hi_x:+d} of ±{a.flank // 1000} kb'
+                         f' — {n_out} IS/cargo outside')
+        else:
+            ax.set_xlim(-a.flank * 1.30, a.flank * 1.22)
+        ax.set_ylim(ybot - 0.45,
+                    (len(page_loci) - 1) * PITCH + 0.62 + 0.26 * (deepest + 1))
+
+        # Group swatches are placed AFTER xlim/ylim are final and by MEASURING the
+        # label text's own rendered width, not by guessing a gap as a fraction of
+        # the x-range. A fraction of XW is a fixed physical gap only at the flank
+        # this was tuned against; --xlim shrinks XW but the font size (and so the
+        # text's rendered width) does not shrink with it, so that gap collapsed
+        # to less than the text width and the swatch was drawn ON TOP of
+        # "Escherichia coli" rather than beside it.
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        for row in label_rows:
+            if row[0] == '__replicon__':
+                # Plasmid vs chromosome, drawn as a small shape rather than text,
+                # placed a MEASURED gap to the right of the vehicle_class label it
+                # follows -- same fix as the group swatch: a fixed XW-fraction gap
+                # here would also collapse under --xlim.
+                _, y, cls_obj, rep = row
+                if rep not in ('plasmid', 'chromosome'):
+                    continue
+                bbox = cls_obj.get_window_extent(renderer=renderer)
+                y_px = ax.transData.transform((0, y))[1]
+                inv = ax.transData.inverted()
+                (x_mk, _) = inv.transform((bbox.x1 + 10, y_px))
+                if rep == 'plasmid':
+                    ax.plot([x_mk], [y], marker='o', markersize=5.5,
+                           markerfacecolor='#444444', markeredgecolor='none',
+                           clip_on=False)
+                else:
+                    ax.plot([x_mk], [y], marker='_', markersize=9,
+                           markeredgewidth=1.8, markerfacecolor='none',
+                           markeredgecolor='#444444', clip_on=False)
                 continue
-
-            h = H_IS if ft == 'IS' else H_CARGO
-            yy = y + (IS_DY if ft == 'IS' else CARGO_DY)
-            c = (simple_colour(ft, nm, r['strand']) if simple else
-                 is_colour.get(nm) if ft == 'IS' else colour(nm))
-            frag = r.get('cov_class') == 'fragment'
-            ax.add_patch(Polygon(
-                gene_arrow(o, w, yy, h, r['strand'], HEAD), closed=True,
-                facecolor=c,
-                edgecolor='black' if not clipped else '#555555', lw=0.9,
-                linestyle='-' if not clipped else (0, (1.4, 1.0)),
-                hatch='///' if frag else None, alpha=0.95, zorder=3))
-            dr = junctions.get((lid, nm, r['start'], r['end']))
-            if dr:
-                dr_ticks(ax, o, w, yy, h, dr['same_dr_colour'])
-                any_dr_drawn = True
-            # name the vehicle and the small-but-decisive fragments
-            if fi in plan:
-                lvl = plan[fi]
-                emph = nm in ends or nm in ('relB', 'relE')
-                ax.annotate(
-                    f'{nm}\n{w} bp' if frag else nm,
-                    (o + w / 2, y + (IS_DY if ft == 'IS' else CARGO_DY)
-                     + h / 2 + 0.12 + 0.26 * lvl),
-                    ha='center', va='bottom',
-                    fontsize=6.0 if emph else 5.4,
-                    fontweight='bold' if emph else 'normal',
-                    color='#111111' if emph else '#444444',
-                    zorder=5, linespacing=0.95,
-                    arrowprops=dict(arrowstyle='-', lw=0.4,
-                                    color='#aaaaaa') if lvl else None)
-
-        # ---- one copy, interrupted: bracket its pieces ----
-        by_name = {}
-        for r in feats:
-            if r['feature_type'] == 'IS':
-                by_name.setdefault(r['name'], []).append(r)
-        interrupted = {r['nested_in'] for r in feats if r.get('nested_in')}
-        for nm, parts in by_name.items():
-            if nm not in interrupted or len(parts) < 2:
+            lid, y, label_obj = row
+            grp = groups.get(lid)
+            if not grp or grp['group_colour'] == '#cccccc':
                 continue
-            parts.sort(key=lambda r: int(r['offset_from_bait']))
-            x0 = (int(parts[0]['offset_from_bait'])
-                  + int(parts[0]['end']) - int(parts[0]['start']) + 1)
-            x1 = int(parts[-1]['offset_from_bait'])
-            tot = sum(int(r['end']) - int(r['start']) + 1 for r in parts)
-            # above the deepest label on this row, or it lands on top of them
-            yb = (y + IS_DY + H_IS / 2 + 0.12
-                  + 0.26 * (max(plan.values(), default=0) + 1))
-            ax.plot([x0, x0, x1, x1], [yb - 0.07, yb, yb, yb - 0.07],
-                    color='#444444', lw=0.7, zorder=2)
-            ax.annotate(f'one {nm}, {tot} bp in {len(parts)} pieces',
-                        ((x0 + x1) / 2, yb + 0.02), ha='center', va='bottom',
-                        fontsize=5.0, color='#444444', style='italic',
-                        zorder=5)
-
-        if not any(r['feature_type'] == 'CDS' for r in feats):
-            ax.text(X0 - XW * 0.02, y - 0.62, 'no CDS in the GenBank record',
-                    fontsize=5.8, style='italic', color='#aa0000',
-                    ha='left', va='center')
-        cls = ctx.get(lid, {}).get('vehicle_class', '?')
-        acc = lid.split('__')[0]
-        org = short_organism(meta.get(acc, {}).get('organism', ''))
-        label_obj = ax.text(X0 - XW * 0.045, y, f'{acc}\n{org}', ha='right',
-                            va='center', fontsize=7.2, linespacing=1.25,
-                            style='italic' if org else 'normal')
-        label_rows.append((lid, y, label_obj))
-        cls_obj = ax.text(X1 + XW * 0.02, y, cls, ha='left', va='center',
-                          fontsize=7,
-                          color={'VEHICLE-INTACT': '#1a7f1a',
-                                 'VEHICLE-DECAYED': '#b8860b',
-                                 'VEHICLE-HALF': '#d2691e'}.get(cls, '#999999'),
-                          fontweight='bold')
-        rep = ctx.get(lid, {}).get('replicon_type', '')
-        label_rows.append(('__replicon__', y, cls_obj, rep))
-        # core_class is a SECOND, independent axis -- vehicle_class never
-        # looks at cytb/czc/relB/relE/hok_gef at all, so a locus can be
-        # VEHICLE-INTACT with an incomplete core or VEHICLE-HALF with a
-        # complete one (CP010512 here: half vehicle, full core). Drawn
-        # smaller, on its own line, so it reads as a qualifier, not a
-        # restatement of the line above it.
-        ccls = ctx.get(lid, {}).get('core_class', '')
-        if ccls:
-            ax.text(X1 + XW * 0.02, y - 0.24, ccls, ha='left', va='center',
-                    fontsize=5.6,
-                    color={'CORE-INTACT': '#1a7f1a',
-                           'CORE-DEGRADED': '#b8860b',
-                           'CORE-PARTIAL': '#d2691e'}.get(ccls, '#999999'))
-        # Inc-type, from PlasmidFinder on the WHOLE parent replicon
-        # (summary.tsv's plasmidfinder_replicons -- CLAUDE.md slide 11 calls
-        # out IncFIB turning up twice, which the bare plasmid/chromosome dot
-        # below can't distinguish).
-        inc = summary.get(lid, {}).get('plasmidfinder_replicons', '')
-        if inc and inc != '-':
-            incs = inc.split(',')
-            inc_txt = ', '.join(incs[:2]) + (f' +{len(incs) - 2}'
-                                             if len(incs) > 2 else '')
-            ax.text(X1 + XW * 0.02, y - 0.48, inc_txt, ha='left',
-                    va='center', fontsize=5.2, color='#666666',
-                    style='italic')
-
-    ytop = (len(loci) - 1) * PITCH
-    if not simple:
-        for dy, lab in ((0.34, 'IS'), (0.0, 'CDS'), (-0.36, 'cargo')):
-            ax.text(X1 + XW * 0.21, ytop + dy, lab, fontsize=6.4, va='center',
-                    ha='right', color='#777777', style='italic')
-    has_rep = any(ctx.get(l, {}).get('replicon_type') in ('plasmid', 'chromosome')
-                 for l in loci)
-    if has_rep:
-        ax.plot([], [], marker='o', markersize=5.5, markerfacecolor='#444444',
-                markeredgecolor='none', ls='', label='plasmid')
-        ax.plot([], [], marker='_', markersize=9, markeredgewidth=1.8,
-                markerfacecolor='none', markeredgecolor='#444444', ls='',
-                label='chromosome')
-        ax.legend(loc='lower left', bbox_to_anchor=(1.0, 1.0), fontsize=6.6,
-                  frameon=False, handletextpad=0.3, borderaxespad=0,
-                  title='replicon', title_fontsize=6.8)
-
-    y_sch = -1.55 * PITCH
-    sch_depth = 0
-    if not a.no_schematic:
-        sch_depth = draw_schematic(ax, rows, y_sch, X0, X1, HEAD, 0.40, ends)
-
-    ax.axvline(0, color='#1f77b4', lw=1.3, ls='--', zorder=4)
-    ax.text(0, (len(loci) - 1) * PITCH + 0.30 + 0.26 * (deepest + 1),
-            f' {a.bait_name} start (bait = 0)', fontsize=7.5, color='#1f77b4',
-            ha='left', va='bottom')
-    # the recurring boundary, drawn so it can be checked rather than asserted
-    ax.axvline(-3898, color='#ff7f0e', lw=0.9, ls=':', zorder=2)
-    ybot = (y_sch - 0.95 - 0.26 * sch_depth) if not a.no_schematic else -1.35
-    ax.text(-3898, ybot, '-3898', fontsize=6.5, color='#ff7f0e', ha='center')
-
-    zoom_note = ''
-    if a.xlim:
-        lo_x, hi_x = (int(v) for v in a.xlim.split(','))
-        span = hi_x - lo_x
-        # Count what the zoom puts off-screen and say so. A figure that
-        # silently drops a third of its IS calls looks like a finding.
-        n_out = sum(1 for r in rows
-                    if r['feature_type'] in ('IS', 'cargo')
-                    and (int(r['offset_from_bait'])
-                         + int(r['end']) - int(r['start']) + 1 < lo_x
-                         or int(r['offset_from_bait']) > hi_x))
-        ax.set_xlim(lo_x - span * 0.32, hi_x + span * 0.14)
-        step = 1000 if span <= 12000 else 5000
-        ticks = list(range(-(-lo_x // step) * step, hi_x + 1, step))
-        ax.set_xticks(ticks)
-        ax.set_xticklabels([f'{v/1000:+.0f} kb' if v else '0' for v in ticks],
-                           fontsize=7.5)
-        zoom_note = (f'   zoom {lo_x:+d}..{hi_x:+d} of ±{a.flank // 1000} kb'
-                     f' — {n_out} IS/cargo outside')
-    else:
-        ax.set_xlim(-a.flank * 1.30, a.flank * 1.22)
-    ax.set_ylim(ybot - 0.45,
-                (len(loci) - 1) * PITCH + 0.62 + 0.26 * (deepest + 1))
-
-    # Group swatches are placed AFTER xlim/ylim are final and by MEASURING the
-    # label text's own rendered width, not by guessing a gap as a fraction of
-    # the x-range. A fraction of XW is a fixed physical gap only at the flank
-    # this was tuned against; --xlim shrinks XW but the font size (and so the
-    # text's rendered width) does not shrink with it, so that gap collapsed
-    # to less than the text width and the swatch was drawn ON TOP of
-    # "Escherichia coli" rather than beside it.
-    fig.canvas.draw()
-    renderer = fig.canvas.get_renderer()
-    for row in label_rows:
-        if row[0] == '__replicon__':
-            # Plasmid vs chromosome, drawn as a small shape rather than text,
-            # placed a MEASURED gap to the right of the vehicle_class label it
-            # follows -- same fix as the group swatch: a fixed XW-fraction gap
-            # here would also collapse under --xlim.
-            _, y, cls_obj, rep = row
-            if rep not in ('plasmid', 'chromosome'):
-                continue
-            bbox = cls_obj.get_window_extent(renderer=renderer)
+            bbox = label_obj.get_window_extent(renderer=renderer)
             y_px = ax.transData.transform((0, y))[1]
             inv = ax.transData.inverted()
-            (x_mk, _) = inv.transform((bbox.x1 + 10, y_px))
-            if rep == 'plasmid':
-                ax.plot([x_mk], [y], marker='o', markersize=5.5,
-                       markerfacecolor='#444444', markeredgecolor='none',
-                       clip_on=False)
-            else:
-                ax.plot([x_mk], [y], marker='_', markersize=9,
-                       markeredgewidth=1.8, markerfacecolor='none',
-                       markeredgecolor='#444444', clip_on=False)
-            continue
-        lid, y, label_obj = row
-        grp = groups.get(lid)
-        if not grp or grp['group_colour'] == '#cccccc':
-            continue
-        bbox = label_obj.get_window_extent(renderer=renderer)
-        y_px = ax.transData.transform((0, y))[1]
-        inv = ax.transData.inverted()
-        (x_right, _) = inv.transform((bbox.x0 - 5, y_px))   # 5 px gap
-        (x_left, _) = inv.transform((bbox.x0 - 15, y_px))   # 10 px wide
-        ax.add_patch(Rectangle((x_left, y - 0.17), x_right - x_left, 0.34,
-                               facecolor=grp['group_colour'], edgecolor='none',
-                               clip_on=False))
-    ax.set_yticks([])
-    ax.set_xlabel(f'position relative to {a.bait_name} start (bp)',
-              fontsize=9, labelpad=6)
-    if not a.xlim:
-        ax.set_xticks(range(-a.flank, a.flank + 1, 5000))
-        ax.set_xticklabels([f'{v//1000:+d} kb' if v else '0'
-                            for v in range(-a.flank, a.flank + 1, 5000)],
-                           fontsize=7.5)
-    for sp in ('top', 'right', 'left'):
-        ax.spines[sp].set_visible(False)
-    # A figure showing 7 of 14 loci without saying so overstates its scope.
-    # If every locus drawn shares one replicon type, that is a filter, not a
-    # finding, and the title has to say which.
-    kinds = {ctx.get(l, {}).get('replicon_type', '') for l in loci}
-    # (scope is built here and may be extended by --xlim below)
-    scope = (f'   [{kinds.pop()}s only — {len(loci)} loci]'
-             if len(kinds) == 1 and next(iter(kinds), '') else
-             f'   [{len(loci)} loci]')
-    dr_note = ('\n▽▽ at an element\'s edges = exact target-site '
-              'duplication shared with another locus (relbe_junctions.py, '
-              'results/junctions*.tsv, colour = which exact repeat) -- a '
-              'lone, unrepeated match is not marked here'
-              if any_dr_drawn else '')
-    ax.set_title((f'{a.bait_name} flanking architecture, aligned on the bait'
-                  + scope + zoom_note + '\n'
-                  'IS = mustard (which element is in the label, not the '
-                  'colour); strand is the way each block points, not a colour'
-                  + dr_note
-                  if simple else
-                  f'{a.bait_name} flanking architecture, aligned on the bait'
-                  f'   [palette: {a.palette}]\n'
-                 'IS colour = family, shade = element within it; '
-                 'cargo below each line. CDS colour = gene family; the same '
-                 'colour in two rows is the same family, grey = this locus only\n'
-                 'Strand is the direction each block points -- NOT whether it '
-                 'sits above or below the line, which is only the track'),
-                 fontsize=10, pad=12)
+            (x_right, _) = inv.transform((bbox.x0 - 5, y_px))   # 5 px gap
+            (x_left, _) = inv.transform((bbox.x0 - 15, y_px))   # 10 px wide
+            ax.add_patch(Rectangle((x_left, y - 0.17), x_right - x_left, 0.34,
+                                   facecolor=grp['group_colour'], edgecolor='none',
+                                   clip_on=False))
+        ax.set_yticks([])
+        ax.set_xlabel(f'position relative to {a.bait_name} start (bp)',
+                  fontsize=9, labelpad=6)
+        if not a.xlim:
+            ax.set_xticks(range(-a.flank, a.flank + 1, 5000))
+            ax.set_xticklabels([f'{v//1000:+d} kb' if v else '0'
+                                for v in range(-a.flank, a.flank + 1, 5000)],
+                               fontsize=7.5)
+        for sp in ('top', 'right', 'left'):
+            ax.spines[sp].set_visible(False)
+        # A figure showing 7 of 14 loci without saying so overstates its scope.
+        # If every locus drawn shares one replicon type, that is a filter, not a
+        # finding, and the title has to say which.
+        kinds = {ctx.get(l, {}).get('replicon_type', '') for l in page_loci}
+        # (scope is built here and may be extended by --xlim below)
+        scope = ((f'   [{kinds.pop()}s only — {len(page_loci)} loci]'
+                 if len(kinds) == 1 and next(iter(kinds), '') else
+                 f'   [{len(page_loci)} loci]') + page_note)
+        dr_note = ('\n▽▽ at an element\'s edges = exact target-site '
+                  'duplication shared with another locus (relbe_junctions.py, '
+                  'results/junctions*.tsv, colour = which exact repeat) -- a '
+                  'lone, unrepeated match is not marked here'
+                  if any_dr_drawn else '')
+        ax.set_title((f'{a.bait_name} flanking architecture, aligned on the bait'
+                      + scope + zoom_note + '\n'
+                      'IS = mustard (which element is in the label, not the '
+                      'colour); strand is the way each block points, not a colour'
+                      + dr_note
+                      if simple else
+                      f'{a.bait_name} flanking architecture, aligned on the bait'
+                      f'   [palette: {a.palette}]\n'
+                     'IS colour = family, shade = element within it; '
+                     'cargo below each line. CDS colour = gene family; the same '
+                     'colour in two rows is the same family, grey = this locus only\n'
+                     'Strand is the direction each block points -- NOT whether it '
+                     'sits above or below the line, which is only the track'),
+                     fontsize=10, pad=12)
 
-    if gp is not None:
-        gp.set_xlim(0, 1); gp.set_ylim(len(group_rows) + 1, 0); gp.axis('off')
-        gp.text(0, 0.3, '≥ 90% core architecture (same vehicle + '
-                'context genes) — plausibly one history per colour',
-                fontsize=7.6, fontweight='bold', va='center')
-        for i, (col, n, members, shared) in enumerate(group_rows):
-            yy = i + 1.15
-            gp.add_patch(Rectangle((0.0, yy - 0.28), 0.014, 0.52,
-                                   facecolor=col, edgecolor='none'))
-            gp.text(0.022, yy, f'{n} loci:  {members}', fontsize=7,
-                    va='center')
-            gp.text(0.70, yy, f'shared: {shared}', fontsize=6.2,
-                    va='center', color='#666666')
+        if gp is not None:
+            gp.set_xlim(0, 1); gp.set_ylim(len(group_rows) + 1, 0); gp.axis('off')
+            gp.text(0, 0.3, '≥ 90% core architecture (same vehicle + '
+                    'context genes) — plausibly one history per colour',
+                    fontsize=7.6, fontweight='bold', va='center')
+            for i, (col, n, members, shared) in enumerate(group_rows):
+                yy = i + 1.15
+                gp.add_patch(Rectangle((0.0, yy - 0.28), 0.014, 0.52,
+                                       facecolor=col, edgecolor='none'))
+                gp.text(0.022, yy, f'{n} loci:  {members}', fontsize=7,
+                        va='center')
+                gp.text(0.70, yy, f'shared: {shared}', fontsize=6.2,
+                        va='center', color='#666666')
 
-    draw_legend(lg, blocks, NCOL)
+        draw_legend(lg, blocks, NCOL)
 
-    os.makedirs(a.outdir, exist_ok=True)
-    for ext in ('png', 'svg'):
-        savefig_capped(fig, os.path.join(a.outdir, f'colour_blocks.{ext}'),
-                      dpi=200, bbox_inches='tight')
-    plt.close(fig)
+        os.makedirs(a.outdir, exist_ok=True)
+        for ext in ('png', 'svg'):
+            savefig_capped(fig, os.path.join(a.outdir, f'{out_stem}.{ext}'),
+                          dpi=200, bbox_inches='tight')
+        plt.close(fig)
+
+    if a.loci_per_page and len(loci) > a.loci_per_page:
+        chunks = [loci[i:i + a.loci_per_page]
+                 for i in range(0, len(loci), a.loci_per_page)]
+    else:
+        chunks = [loci]
+    npages = len(chunks)
+    start = 0
+    for pi, page_loci in enumerate(chunks, 1):
+        stem = ('colour_blocks' if npages == 1 else
+               f'colour_blocks_page{pi:02d}of{npages:02d}')
+        note = ('' if npages == 1 else
+               f'   [page {pi}/{npages}, loci {start + 1}-'
+               f'{start + len(page_loci)} of {len(loci)}]')
+        render_page(page_loci, stem, note)
+        start += len(page_loci)
+    print(f'-> {a.outdir}/colour_blocks*.png  .svg  '
+         f'({npages} page(s), {len(loci)} loci)')
 
     # ---------------- panel B: IS presence/absence heatmap ----------------
     is_rows = [r for r in rows if r['feature_type'] == 'IS']

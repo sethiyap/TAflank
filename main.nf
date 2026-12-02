@@ -375,7 +375,7 @@ process PANGRAPH_ANNOTATED {
 
 process PANGRAPH_CONTEXT_SUMMARY {
     publishDir "${params.figdir}/pangraph", mode: 'copy',
-              pattern: 'pangraph_context_summary.{png,svg}'
+              pattern: 'pangraph_context_summary*.{png,svg}'
     publishDir "${params.outdir}/pangraph", mode: 'copy',
               pattern: 'pangraph_context_summary.xlsx'
     label 'viz'
@@ -393,6 +393,13 @@ process PANGRAPH_CONTEXT_SUMMARY {
             path replicons_tsv
     output: path 'pangraph_context_summary.png'
             path 'pangraph_context_summary.svg'
+            // _shared/_singletons are each only written when that bucket is
+            // non-empty (e.g. no singletons at all once every context is
+            // shared by >=2 loci), so both are optional.
+            path 'pangraph_context_summary_shared.png', optional: true
+            path 'pangraph_context_summary_shared.svg', optional: true
+            path 'pangraph_context_summary_singletons.png', optional: true
+            path 'pangraph_context_summary_singletons.svg', optional: true
             path 'pangraph_context_summary.xlsx'
     script:
     """
@@ -412,7 +419,7 @@ process PANGRAPH_CONTEXT_SUMMARY_ANNOTATED {
     // this DNA" are readable from a single figure, at the same reduced
     // row count PANGRAPH_CONTEXT_SUMMARY uses.
     publishDir "${params.figdir}/pangraph", mode: 'copy',
-              pattern: 'pangraph_context_summary_annotated.{png,svg}'
+              pattern: 'pangraph_context_summary_annotated*.{png,svg}'
     label 'viz'
     when:   params.run_viz
     input:  path graph_json
@@ -424,6 +431,12 @@ process PANGRAPH_CONTEXT_SUMMARY_ANNOTATED {
             path summary_tsv
     output: path 'pangraph_context_summary_annotated.png'
             path 'pangraph_context_summary_annotated.svg'
+            // _shared/_singletons are each only written when that bucket is
+            // non-empty -- see PANGRAPH_CONTEXT_SUMMARY's identical note.
+            path 'pangraph_context_summary_annotated_shared.png', optional: true
+            path 'pangraph_context_summary_annotated_shared.svg', optional: true
+            path 'pangraph_context_summary_annotated_singletons.png', optional: true
+            path 'pangraph_context_summary_annotated_singletons.svg', optional: true
     script:
     """
     ${PY_VIZ()} ${projectDir}/scripts/pangraph_context_summary_annotated.py \\
@@ -487,7 +500,9 @@ process COLOUR_BLOCKS {
     // both halves (colour_blocks.*, is_matrix.*) are figures/ outputs, per
     // README.md/OUTPUTS.md.
     publishDir "${params.figdir}/colour_blocks", mode: 'copy',
-              pattern: '{colour_blocks,is_matrix}.{png,svg,tsv}'
+              pattern: 'colour_blocks*.{png,svg}'
+    publishDir "${params.figdir}/colour_blocks", mode: 'copy',
+              pattern: 'is_matrix.{png,svg,tsv}'
     label 'viz'
     // Gene-identity figure, the complement to PANGRAPH_BLOCKS/ANNOTATED's
     // sequence-identity ones (named IS/cargo blocks, vehicle_class/core_class
@@ -507,8 +522,8 @@ process COLOUR_BLOCKS {
             path groups_tsv
             path junctions_tsv
             path summary_tsv
-    output: path 'colour_blocks.png'
-            path 'colour_blocks.svg'
+    output: path 'colour_blocks*.png'
+            path 'colour_blocks*.svg'
             path 'is_matrix.png'
             path 'is_matrix.tsv'
     script:
