@@ -44,7 +44,15 @@ def savefig_capped(fig, path, dpi=200, **kwargs):
     the pipeline. Uses the figure's CURRENT size (before bbox_inches='tight'
     crops it further), so the cap is conservative, never insufficient.
     Irrelevant for .svg -- vector, no pixel limit -- so dpi there is
-    whatever the caller already passes (usually none)."""
+    whatever the caller already passes (usually none).
+
+    Below the pixel-count cap, a figure can still hit a separate matplotlib/
+    FreeType bug ("raster overflow", error code 0x62) when rasterizing text
+    at some dpi/fontsize combinations -- seen on a real 835-locus run even
+    though this figure's own pixel count was nowhere near MAX_PX. Not
+    reliably predictable from size alone, so on that specific RuntimeError
+    this retries at progressively lower dpi (which has been observed to
+    avoid it) rather than losing the PNG and everything after it."""
     if path.lower().endswith('.png'):
         w_in, h_in = fig.get_size_inches()
         MAX_PX = 65000
@@ -55,6 +63,16 @@ def savefig_capped(fig, path, dpi=200, **kwargs):
                   f"backend's pixel limit at {dpi} dpi; {os.path.basename(path)} "
                   f'reduced to {capped} dpi to still render')
             dpi = capped
+        while True:
+            try:
+                fig.savefig(path, dpi=dpi, **kwargs)
+                return
+            except RuntimeError as e:
+                if 'raster overflow' not in str(e) or dpi <= 20:
+                    raise
+                dpi = max(20, dpi // 2)
+                print(f'  {os.path.basename(path)}: FreeType raster overflow '
+                      f'at higher dpi; retrying at {dpi} dpi')
     fig.savefig(path, dpi=dpi, **kwargs)
 
 
