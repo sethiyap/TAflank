@@ -556,6 +556,24 @@ process COLLATE {
     """
 }
 
+process COMPOSITE_TRANSPOSONS {
+    publishDir params.outdir, mode: 'copy'
+    label 'python'
+    // Stage 3's "two ISs, same family, same orientation, <30 kb apart,
+    // enclosing the core" rule, generalized beyond the two names already
+    // hardcoded in --vehicle_ends -- same unconditional, standalone
+    // treatment as STRUCTURAL_GROUPS/RELBE_JUNCTIONS (OUTPUTS.md's own
+    // section, not merely an input to something else). Reads mge_hits.tsv,
+    // so it runs after COLLATE.
+    input:  path mge_tsv
+    output: path 'composite_transposons.tsv'
+    script:
+    """
+    ${PY()} ${projectDir}/scripts/composite_transposons.py \\
+        --mge ${mge_tsv} --out composite_transposons.tsv
+    """
+}
+
 process RUN_REPORT {
     publishDir params.outdir, mode: 'copy'
     label 'python'
@@ -721,6 +739,8 @@ workflow {
     // the Inc-type badge) as an input, so COLLATE has to run first.
     collated = COLLATE(is_ch.hits.collect(), pf_ch.hits.collect(), loci.table,
                        junctions.junctions)
+
+    COMPOSITE_TRANSPOSONS(collated[0])
 
     COLOUR_BLOCKS(blocks_ch.blocks.collect(), CLASSIFY_CONTEXT.out.ctx, meta.meta,
                   groups.groups, junctions.junctions, collated[2])

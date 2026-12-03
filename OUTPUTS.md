@@ -305,6 +305,33 @@ above, and it feeds `COLOUR_BLOCKS`'s grouping-swatch overlay.
 `results/structural_pairs.tsv` (written with `--out-pairs`) has every
 pairwise score, for checking a specific pair without re-running anything.
 
+### `results/composite_transposons.tsv` — any IS pair bracketing the bait
+
+One row per candidate, from `scripts/composite_transposons.py`, run
+automatically as `COMPOSITE_TRANSPOSONS` every pipeline run (same
+unconditional treatment as `STRUCTURAL_GROUPS`/`RELBE_JUNCTIONS` above).
+`context.tsv`'s `vehicle_class` already answers "is the vehicle intact" for
+the ONE named pair in `--vehicle_ends` (ISEsa1/ISEsa2 for the relBE
+lineage); this generalizes the same question to ANY pair, so a different,
+not-yet-named composite vehicle shows up here instead of silently going
+uncounted. CLAUDE.md Stage 3's own rule: two IS calls, same family, same
+strand, one on each side of the bait (`offset_from_bait` <0 and ≥0), ≤30 kb
+apart edge to edge.
+
+| column | meaning |
+|---|---|
+| `locus_id` | the locus |
+| `family` | the shared IS family |
+| `strand` | shared strand (same-orientation is required to count as a pair) |
+| `upstream_element`, `downstream_element` | the two IS names |
+| `upstream_status`, `downstream_status` | INTACT (`cov_class`=complete, not a fragment, not clipped at the window edge) or DECAYED |
+| `upstream_offset`, `downstream_offset` | each one's `offset_from_bait` |
+| `distance_bp` | gap between them, edge to edge, in the window's own coordinates |
+| `vehicle_status` | BOTH-INTACT / ONE-DECAYED / BOTH-DECAYED |
+
+A locus with more than one same-family copy on a side can produce more than
+one candidate row — that is a locus worth a second look by eye, not a bug.
+
 ### `results/pangraph/graph.json` — the sequence-homology alignment graph
 
 pangraph's own output (Noll, Molari & Neher 2023; `scripts/build_pangraph_graph.py`

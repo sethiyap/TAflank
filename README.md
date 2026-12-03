@@ -171,6 +171,7 @@ every resolved parameter with its live value instead (no descriptions).
 | `results/blocks/*.blocks.tsv` | drawable feature — the figure's input |
 | `results/gene_families.tsv` | CDS, clustered by sequence (90% id / 80% cov) so the figure can colour genes by homology instead of by product name |
 | `results/structural_groups.tsv` | locus, grouped with others sharing ≥90% of the vehicle + conserved-core genes — a fast triage for "do these plausibly share one history", not the decisive sequence-level test |
+| `results/composite_transposons.tsv` | candidate composite-transposon pair per locus — any two same-family, same-strand IS calls (not just `--vehicle_ends`'s two named ones) found one on each side of the bait, ≤30 kb apart, with `vehicle_status` (BOTH-INTACT/ONE-DECAYED/BOTH-DECAYED) |
 | `results/junctions.tsv` | IS call, with its target-site duplication where one boundary pair was clean enough to search, and whether that TSD is shared with another locus |
 | `results/pangraph/graph.json` | pangraph's own N-way alignment graph (Noll, Molari & Neher 2023) over all loci — every input is an explicit ordered walk over blocks, so rearrangements are represented directly, not approximated |
 | `results/pangraph/pangraph_pairwise.tsv` | locus pair, with `shared_frac` (sequence identity-derived) — always produced, independent of `run_viz` |
