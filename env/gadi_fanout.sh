@@ -62,6 +62,22 @@
 #   whichever single node this head job happens to land on and the other
 #   tasks could never see it.
 #
+# REUSING A PRIOR RUN'S BAIT_SEARCH CACHE FOR A DIFFERENT REPLICON_TYPE:
+#   --replicon_type is only consulted by SELECT_LOCI, downstream of
+#   BAIT_SEARCH/FETCH_METADATA -- so a plasmid run's BAIT_SEARCH output
+#   already has every chromosome hit sitting right there too. Point WORK at
+#   that earlier run's work dir and -resume skips the whole nt_prok blastn:
+#   qsub -v REPLICON=chromosome,WORK=/scratch/rg42/ps1744/taflank_fanout_plasmid/work env/gadi_fanout.sh
+#   FETCH_METADATA's cache hash does NOT depend on fetch_metadata.py's own
+#   content (Nextflow never hashes an externally-referenced script, only the
+#   rendered command line and declared inputs), so if that script changed
+#   since the cached run, resuming into the same work dir silently reuses
+#   the OLD metadata output. Set META_CACHE to any different path to force
+#   FETCH_METADATA to re-run (its --cache value is unused in --from-blast
+#   mode, but changing it changes the rendered command line, which is what
+#   -resume actually hashes) while BAIT_SEARCH's cache stays untouched:
+#   qsub -v REPLICON=chromosome,WORK=...,META_CACHE=/scratch/rg42/ps1744/meta_cache_chromosome env/gadi_fanout.sh
+#
 # ONE-TIME SETUP (each needs network -- copyq or a login node -- because
 # compute nodes have none to pull a container or download a binary):
 #   qsub env/gadi_blast_setup.sh
@@ -82,6 +98,12 @@
 # OTHER SETTINGS (same meaning as env/gadi_run.sh -- see its header for the
 # long version of each):
 #   BAIT=...      FLANK=20000      REPO=...      TIER=FULL
+#   WORK=...       -work-dir. Default $OUT/work. Point at an EARLIER run's
+#                 work dir (see "REUSING A PRIOR RUN'S BAIT_SEARCH CACHE"
+#                 above) to skip re-running the nt_prok blastn.
+#   META_CACHE=... --meta_cache. Default $REPO/data/metadata_cache. Change
+#                 this to force FETCH_METADATA to re-run under -resume even
+#                 when WORK points at a cached prior run (see above).
 #   ORGANISM=...  comma-separated, case-insensitive substrings matched
 #                 against the organism field, e.g. "Escherichia coli,
 #                 Klebsiella pneumoniae". Default 'all' keeps every organism --
@@ -107,6 +129,8 @@ DB="${DB:-/scratch/rg42/blastdb/nt_prok}"
 REPLICON="${REPLICON:-plasmid}"
 ORGANISM="${ORGANISM:-all}"
 OUT="${OUT:-/scratch/rg42/$USER/taflank_fanout_$REPLICON}"
+WORK="${WORK:-$OUT/work}"
+META_CACHE="${META_CACHE:-$REPO/data/metadata_cache}"
 BAIT="${BAIT:-$REPO/anchors/relBE_seed.fa}"
 SUBREGIONS="${SUBREGIONS-relB:1-240,relE:240-527}"   # no :- , '' is valid
 ENDS="${ENDS:-ISEsa1,ISEsa2}"
@@ -176,11 +200,13 @@ module load singularity
 
 export NXF_OPTS='-Xms512m -Xmx4g'
 export NXF_HOME="${NXF_HOME:-/scratch/rg42/$USER/.nextflow}"
-mkdir -p "$OUT" "$NXF_HOME"
+mkdir -p "$OUT" "$NXF_HOME" "$WORK"
 
 cd "$REPO"
 echo "repo     : $REPO   ($(git log --oneline -1))"
 echo "outdir   : $OUT"
+echo "work-dir : $WORK"
+echo "meta_cache: $META_CACHE"
 echo "database : $DB"
 echo "bait     : $BAIT  ($(grep -c '^>' "$BAIT") sequence(s))"
 echo "subregion: ${SUBREGIONS:-<none>}"
@@ -207,7 +233,8 @@ ARGS=(-profile gadi
       --replicon_type "$REPLICON"
       --organism "$ORGANISM"
       --flank    "$FLANK"
-      -work-dir  "$OUT/work"
+      --meta_cache "$META_CACHE"
+      -work-dir  "$WORK"
       -resume)
 
 [ "$BAKTA" = "true" ] && ARGS+=(--run_bakta true --bakta_db "$BAKTA_DB" \
