@@ -100,7 +100,14 @@ def metadata_from_blast(hits_path):
             continue
         seen[acc] = True
         title = h.get('stitle', '')
-        org = h.get('sscinames', '') or organism_from_title(title)
+        # blastn emits the literal string 'N/A' for %sscinames -- not an
+        # empty field -- when -taxonomy was asked for but the db has no
+        # taxdb beside it to resolve taxid -> name (true for nt_prok here).
+        # 'N/A' is truthy, so `or` alone never reaches organism_from_title;
+        # treat it the same as missing.
+        sscinames = h.get('sscinames', '')
+        org = sscinames if sscinames and sscinames != 'N/A' \
+            else organism_from_title(title)
         rec = {'accessionversion': acc, 'title': title, 'organism': org,
                'taxid': h.get('staxids', ''), 'slen': h.get('slen', ''),
                # BLAST output has no topology field. Leave it EMPTY rather
