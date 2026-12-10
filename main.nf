@@ -714,12 +714,35 @@ workflow {
     bakta_ch = params.run_bakta ? BAKTA(loci_fa).gff
                                 : Channel.empty()
 
-    keyed = loci_fa.map        { f -> tuple(f.baseName, f) }
-        .join(is_ch.hits.map   { f -> tuple(f.baseName.replace('.is',''), f) })
-        .join(cargo_ch.hits.map{ f -> tuple(f.baseName.replace('.cargo',''), f) })
-        .join(bakta_ch, remainder: true)
-        .map { lid, fa, is_t, cg, gff -> tuple(lid, fa, is_t, cg,
-                                               gff ?: file('NO_GFF')) }
+    // IS_SEARCH/CARGO_SEARCH/BAKTA each run independently per locus and can
+    // fail or be killed for one locus without touching the others -- Gadi
+    // killed 8 IS_SEARCH tasks outright in one 2,079-locus run (2026-12-10).
+    // Chaining .join()/.join(remainder:true) to merge them used to crash the
+    // whole run over that single killed task: the first two joins (no
+    // remainder) silently dropped the locus the moment IS_SEARCH failed, but
+    // BAKTA -- never gated on IS_SEARCH/CARGO_SEARCH -- still emitted for it,
+    // so the final join saw a tail-of-chain match with no history behind it
+    // and padded a tuple of the wrong arity, which crashed the destructuring
+    // map below with `Invalid method invocation 'call' ... on _closure91`.
+    // Tag-and-group instead of chained joins: every arm here is a plain
+    // (lid, [tag, value]) pair, so there is no arity to get wrong, and the
+    // locus (via loci_fa, always present) is never dropped -- per CLAUDE.md,
+    // it is carried through showing whichever of IS/cargo/Bakta it actually
+    // has, with an empty placeholder standing in for the rest.
+    no_gff   = file("${projectDir}/assets/NO_GFF")
+    no_is    = file("${projectDir}/assets/NO_IS")
+    no_cargo = file("${projectDir}/assets/NO_CARGO")
+
+    tagged = loci_fa.map        { f -> tuple(f.baseName, tuple('fa', f)) }
+        .mix(is_ch.hits.map     { f -> tuple(f.baseName.replace('.is',''),    tuple('is',    f)) })
+        .mix(cargo_ch.hits.map  { f -> tuple(f.baseName.replace('.cargo',''), tuple('cargo', f)) })
+        .mix(bakta_ch.map       { lid, gff -> tuple(lid, tuple('gff', gff)) })
+
+    keyed = tagged.groupTuple(by: 0).map { lid, parts ->
+        def byTag = parts.collectEntries { p -> [(p[0]): p[1]] }
+        tuple(lid, byTag['fa'], byTag['is'] ?: no_is, byTag['cargo'] ?: no_cargo,
+                                                       byTag['gff'] ?: no_gff)
+    }
     blocks_ch = GENE_BLOCKS(keyed)
 
     // PlasmidFinder runs on the WHOLE PARENT REPLICON, not the window.
