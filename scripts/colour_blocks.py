@@ -715,8 +715,21 @@ def main():
                 continue
             seen_gid.add(g['group_id'])
             members = [m.split('__')[0] for m in g['group_members'].split(',')]
+            # Unbounded: a group can have hundreds of members (a full nt_prok
+            # sweep saw one at 1,418), and gp.text() below is never clipped,
+            # so the rendered string's true pixel width feeds straight into
+            # savefig(bbox_inches='tight')'s canvas size -- a 1,418-accession
+            # line blew that past the Agg backend's hard pixel limit even
+            # though every other artist in the figure was a sane size. Capped
+            # here rather than at render time so every caller of group_rows
+            # gets the same bound, and `n` (the true count) is kept
+            # alongside the preview so no information is actually lost.
+            MAX_PREVIEW = 12
+            preview = ', '.join(members[:MAX_PREVIEW])
+            if len(members) > MAX_PREVIEW:
+                preview += f', ... (+{len(members) - MAX_PREVIEW} more)'
             group_rows.append((g['group_colour'], len(members),
-                               ', '.join(members), g['shared_core']))
+                               preview, g['shared_core']))
 
     if not a.label_is:
         a.label_is = 'distinct' if simple else 'all'
